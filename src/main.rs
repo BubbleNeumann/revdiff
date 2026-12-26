@@ -10,50 +10,81 @@ use std::process::Command;
 use styles::{ACTIVE_PANE_STYLE, DEFAULT_PANE_STYLE, DEFAULT_TEXT_STYLE, STATUS_BAR_STYLE};
 
 mod diff;
-use diff::get_changed_files;
+use diff::{get_changed_files, get_diff_by_filepath};
 
 mod layout;
-use layout::LeftPane;
+use layout::{LeftPane, RightPane};
 
 #[derive(PartialEq, Debug)]
 enum Panel {
-    LEFT,
-    RIGHT,
+    Left,
+    Right,
 }
 
 struct AppState<'a> {
     active_panel: Panel,
-    full_git_diff: String,
+    // full_git_diff: String,
     // file_view: String,
     left_pane: LeftPane<'a>,
+    right_pane: RightPane<'a>,
+    cur_file_path: String,
 }
 
 impl<'a> AppState<'a> {
-    fn new(git_diff: String) -> Self {
+    fn new() -> Self {
+        let left_pane = LeftPane::new(get_changed_files());
+        let cur_file_path = left_pane.get_cur_file_path();
+        let diff = get_diff_by_filepath(&cur_file_path);
+
+        let right_pane = RightPane::new(diff);
         AppState {
-            active_panel: Panel::LEFT,
-            full_git_diff: git_diff,
+            active_panel: Panel::Left,
+            // full_git_diff: git_diff,
             // file_view: get_changed_files(),
-            left_pane: LeftPane::new(get_changed_files()),
+            left_pane: left_pane,
+            right_pane: right_pane,
+            cur_file_path: cur_file_path,
         }
     }
 
+    // fn pane(pane: Panel) {}
+
+    fn left_panel_active(&mut self) {
+        self.active_panel = Panel::Left
+    }
+
+    fn right_panel_active(&mut self) {
+        self.active_panel = Panel::Right
+    }
+
     fn cycle_tru_panes(&mut self) {
-        self.active_panel = match self.active_panel {
-            Panel::LEFT => Panel::RIGHT,
-            Panel::RIGHT => Panel::LEFT,
+        match self.active_panel {
+            Panel::Left => self.right_panel_active(),
+            Panel::Right => self.left_panel_active(),
         };
     }
 
     fn handle_down(&mut self) {
-        if self.active_panel == Panel::LEFT {
+        if self.active_panel == Panel::Left {
             self.left_pane.handle_down();
+            self.cur_file_path = self.left_pane.get_cur_file_path();
+            let new_diff = get_diff_by_filepath(&self.cur_file_path);
+            self.right_pane.update_lines(new_diff);
         }
     }
 
     fn handle_up(&mut self) {
-        if self.active_panel == Panel::LEFT {
+        if self.active_panel == Panel::Left {
             self.left_pane.handle_up();
+            self.cur_file_path = self.left_pane.get_cur_file_path();
+            let new_diff = get_diff_by_filepath(&self.cur_file_path);
+            self.right_pane.update_lines(new_diff);
+        }
+    }
+
+    fn enter_key_event(&mut self) {
+        if self.active_panel == Panel::Left {
+            self.right_panel_active();
         }
     }
 }
@@ -62,6 +93,7 @@ fn handle_events(app_state: &mut AppState) -> std::io::Result<bool> {
     match event::read()? {
         Event::Key(key) if key.kind == KeyEventKind::Press => match key.code {
             KeyCode::Tab => app_state.cycle_tru_panes(),
+            KeyCode::Enter => app_state.enter_key_event(),
             KeyCode::Char('j') => app_state.handle_down(),
             KeyCode::Char('k') => app_state.handle_up(),
             KeyCode::Char('q') => return Ok(true),
@@ -85,7 +117,10 @@ fn draw(frame: &mut Frame, app_state: &mut AppState) {
 
     frame.render_widget(
         Paragraph::new(Text::styled(
-            format!(" {:?}", app_state.active_panel),
+            format!(
+                " {} {}",
+                app_state.cur_file_path, app_state.left_pane.cur_line
+            ),
             DEFAULT_TEXT_STYLE,
         ))
         .block(Block::new().borders(Borders::NONE).style(STATUS_BAR_STYLE)),
@@ -93,53 +128,51 @@ fn draw(frame: &mut Frame, app_state: &mut AppState) {
     );
 
     // left pane
-    frame.render_widget(
-        // Paragraph::new(Text::styled(
-        //     format!("{}", app_state.file_view),
-        //     DEFAULT_TEXT_STYLE,
-        // ))
-        Paragraph::new(app_state.left_pane.get_lines())
-            .block(Block::bordered())
-            .style(if app_state.active_panel == Panel::LEFT {
+    let left_block =
+        Block::new()
+            .borders(Borders::ALL)
+            .style(if app_state.active_panel == Panel::Left {
                 ACTIVE_PANE_STYLE
             } else {
                 DEFAULT_PANE_STYLE
-            }),
-        left_area,
-    );
+            });
+
+    let mut constraints = vec![Constraint::Length(1); app_state.left_pane.total_entries];
+    constraints.push(Constraint::Min(0));
+
+    let l_chunks = Layout::vertical(constraints).split(left_block.inner(left_area));
+    frame.render_widget(left_block, left_area);
+    for (i, paragraph) in app_state.left_pane.get_pane_content().iter().enumerate() {
+        frame.render_widget(paragraph, l_chunks[i]);
+    }
+
     // right pane
-    frame.render_widget(
-        Paragraph::new(Text::styled(
-            format!("{}", app_state.full_git_diff),
-            DEFAULT_TEXT_STYLE,
-        ))
-        .block(Block::new().borders(Borders::ALL).style(
-            if app_state.active_panel == Panel::RIGHT {
+
+    let right_block =
+        Block::new()
+            .borders(Borders::ALL)
+            .style(if app_state.active_panel == Panel::Right {
                 ACTIVE_PANE_STYLE
             } else {
                 DEFAULT_PANE_STYLE
-            },
-        )),
-        right_area,
-    );
+            });
+
+    let mut constraints = vec![Constraint::Length(1); app_state.right_pane.total_entries];
+    constraints.push(Constraint::Min(0));
+
+    let r_chunks = Layout::vertical(constraints).split(right_block.inner(right_area));
+    frame.render_widget(right_block, right_area);
+    for (i, paragraph) in app_state.right_pane.get_pane_content().iter().enumerate() {
+        frame.render_widget(paragraph, r_chunks[i]);
+    }
 }
 
 fn main() -> std::io::Result<()> {
-    let output = Command::new("git")
-        .arg("diff")
-        .output()
-        .expect("error: no git");
-
-    if !output.status.success() {
-        eprintln!("{:?}", output.stderr);
-        return Ok(());
-    }
-
-    let git_diff = String::from_utf8_lossy(&output.stdout).into_owned();
-    let mut app_state = AppState::new(git_diff);
+    let mut app_state = AppState::new();
 
     ratatui::run(|terminal| {
         loop {
+            // TODO dont redraw unless user input
             terminal.draw(|frame| draw(frame, &mut app_state))?;
             if handle_events(&mut app_state)? {
                 break Ok(());

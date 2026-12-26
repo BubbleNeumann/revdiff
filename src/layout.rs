@@ -1,32 +1,39 @@
 use crate::styles::MAIN_COLOR;
 use ratatui::{
     style::{Color, Style},
-    text::Line,
+    text::{Line, ToText},
+    widgets::Paragraph,
 };
 
 const CURSOR_LINE_STYLE: Style = Style::new().bg(MAIN_COLOR).fg(Color::Reset);
 const DEFAULT_LINE_STYLE: Style = Style::new();
 
 pub struct LeftPane<'a> {
-    lines: Vec<Line<'a>>,
-    cur_line: usize,
-    total_entries: usize,
+    raw_lines: Vec<String>,
+    paragraphs: Vec<Paragraph<'a>>, // TODO: maybe
+    pub cur_line: usize,
+    pub total_entries: usize,
 }
 
-// struct RightPane<'a> {
-//     lines: Vec<Line<'a>>,
-//     cur_line: usize,
-// }
+pub struct RightPane<'a> {
+    raw_lines: Vec<String>,
+    paragraphs: Vec<Paragraph<'a>>,
+    cur_line: usize,
+    pub total_entries: usize,
+    // content_to_show: String,
+}
 
+// fileview on the left
 impl<'a> LeftPane<'a> {
     pub fn new(lines: String) -> Self {
         let cur_line: usize = 0;
+        let raw_lines: Vec<String> = lines.split('\n').map(|s| s.to_string()).collect();
 
-        let lines: Vec<Line> = lines
-            .split('\n')
+        let mut paragraphs: Vec<Paragraph> = raw_lines
+            .iter()
             .enumerate()
-            .map(|(i, l)| {
-                let line = Line::from(l.to_string());
+            .map(|(i, s)| {
+                let line = Paragraph::new(format!(" {}", s));
                 if i == cur_line {
                     line.style(CURSOR_LINE_STYLE) // style consumes self
                 } else {
@@ -35,17 +42,23 @@ impl<'a> LeftPane<'a> {
             })
             .collect();
 
-        let total_entries = lines.len() - 1; // new line in the end it seems
+        let mut total_entries = paragraphs.len() - 1; // new line in the end it seems
+        paragraphs.remove(total_entries);
 
         LeftPane {
-            lines,
+            raw_lines,
+            paragraphs,
             cur_line,
             total_entries,
         }
     }
 
-    pub fn get_lines(&mut self) -> Vec<Line<'a>> {
-        self.lines.clone()
+    pub fn get_pane_content(&self) -> Vec<Paragraph<'a>> {
+        self.paragraphs.clone()
+    }
+
+    pub fn get_cur_file_path(&self) -> String {
+        self.raw_lines[self.cur_line].to_string()
     }
 
     pub fn handle_down(&mut self) {
@@ -53,17 +66,15 @@ impl<'a> LeftPane<'a> {
             return;
         }
 
-        self.lines = self
-            .lines
+        self.paragraphs = self
+            .paragraphs
             .iter()
             .enumerate()
             .map(|(i, l)| {
-                if i == self.cur_line {
-                    l.clone().style(DEFAULT_LINE_STYLE)
-                } else if i == self.cur_line + 1 {
+                if i == self.cur_line + 1 {
                     l.clone().style(CURSOR_LINE_STYLE)
                 } else {
-                    l.clone()
+                    l.clone().style(DEFAULT_LINE_STYLE)
                 }
             })
             .collect();
@@ -76,17 +87,15 @@ impl<'a> LeftPane<'a> {
             return;
         }
 
-        self.lines = self
-            .lines
+        self.paragraphs = self
+            .paragraphs
             .iter()
             .enumerate()
             .map(|(i, l)| {
-                if i == self.cur_line {
-                    l.clone().style(DEFAULT_LINE_STYLE)
-                } else if i == self.cur_line - 1 {
+                if i == self.cur_line - 1 {
                     l.clone().style(CURSOR_LINE_STYLE)
                 } else {
-                    l.clone()
+                    l.clone().style(DEFAULT_LINE_STYLE)
                 }
             })
             .collect();
@@ -95,4 +104,54 @@ impl<'a> LeftPane<'a> {
     }
 }
 
-// impl<'a> RightPane<'a> {}
+impl<'a> RightPane<'a> {
+    pub fn new(lines: String) -> Self {
+        let cur_line: usize = 0;
+        let raw_lines: Vec<String> = lines.split('\n').map(|s| s.to_string()).collect();
+
+        let mut paragraphs: Vec<Paragraph> = raw_lines
+            .iter()
+            .enumerate()
+            .map(|(i, l)| {
+                let line = Paragraph::new(l.to_string());
+                if i == cur_line {
+                    line.style(CURSOR_LINE_STYLE) // style consumes self
+                } else {
+                    line
+                }
+            })
+            .collect();
+
+        let mut total_entries = paragraphs.len() - 1; // new line in the end it seems
+        paragraphs.remove(total_entries);
+        total_entries -= 1;
+
+        RightPane {
+            raw_lines,
+            paragraphs,
+            cur_line,
+            total_entries,
+        }
+    }
+
+    pub fn get_pane_content(&self) -> Vec<Paragraph<'a>> {
+        self.paragraphs.clone()
+    }
+
+    pub fn update_lines(&mut self, lines: String) {
+        self.paragraphs = lines
+            .split('\n')
+            .enumerate()
+            .map(|(i, l)| {
+                let paragraph = Paragraph::new(l.to_string());
+                if i == 0 {
+                    // TODO make it dynamic
+                    paragraph.style(CURSOR_LINE_STYLE) // style consumes self
+                } else {
+                    paragraph
+                }
+            })
+            .collect();
+        self.total_entries = self.paragraphs.len();
+    }
+}
