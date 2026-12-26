@@ -1,6 +1,6 @@
 use ratatui_core::style::{Color, Style};
 
-const MAIN_COLOR: Color = Color::LightBlue;
+pub const MAIN_COLOR: Color = Color::LightBlue;
 
 pub const ACTIVE_PANE_STYLE: Style = Style::new().fg(MAIN_COLOR);
 pub const DEFAULT_PANE_STYLE: Style = Style::new();
